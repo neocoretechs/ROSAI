@@ -106,6 +106,7 @@ public class ModelRunner extends AbstractNodeMain {
 	static Publisher<trajectory_msgs.ComeToHeadingStamped> pubsmodelmove = null;
 	
 	ChatFormat chatFormat;
+	protected static CountDownLatch systemReadyLatch = new CountDownLatch(1);
 
 	@Override
 	public GraphName getDefaultNodeName() {
@@ -164,7 +165,7 @@ public class ModelRunner extends AbstractNodeMain {
 				log.info("Can't find metadata for chat template, default to llama3");
 				rd = TemplateExtractor.CHAT_TEMPLATES.get("llama3");
 			}
-			chatFormat.roleDelims = rd;
+			ChatFormat.roleDelims = rd;
 		} catch (IOException e1) {}
 		//try(Timer _ = Timer.log("load model")) {
 		//
@@ -176,8 +177,8 @@ public class ModelRunner extends AbstractNodeMain {
 			@Override
 			public void run() {
 				DeviceManager.loadModel(s, Llama3.options.getMaxTokens());
+				chatFormat = new ChatFormat(); 
 				modelLoaded = true;
-				chatFormat = new ChatFormat();
 				dbLatch.countDown();
 			}
 		},"LLM");
@@ -237,6 +238,7 @@ public class ModelRunner extends AbstractNodeMain {
 						e.printStackTrace();
 					}
 				}
+				systemReadyLatch.countDown();
 			}
 		},"DB");
 		//
@@ -263,9 +265,6 @@ public class ModelRunner extends AbstractNodeMain {
 		subsobjd.addMessageListener(new MessageListener<stereo_msgs.StereoImage>() {
 			@Override
 			public void onNewMessage(StereoImage message) {
-				//try {
-				//	dbLatch.await();
-				//} catch (InterruptedException e) { return; }
 				ByteBuffer buf = message.getData();
 				String sbuf = new String(buf.array(), buf.position(), buf.remaining(), StandardCharsets.UTF_8);
 				if(DEBUG)
@@ -346,8 +345,14 @@ public class ModelRunner extends AbstractNodeMain {
 		SynchronizedThreadManager.getInstance().spin(new Runnable() {
 			@Override
 			public void run() {
+				try {
+				    systemReadyLatch.await();
+				} catch (InterruptedException e) {
+				    return;
+				}
 				while(shouldRun) {
 					ChatFormat.Message chatMessage;
+					DeviceManager.resetContext();
 					try {
 						chatMessage = incomingMessageQueue.takeFirst();
 					} catch (InterruptedException e) {
@@ -376,8 +381,8 @@ public class ModelRunner extends AbstractNodeMain {
 						outgoingMessageQueue.addLast(response.get().content());
 					}
 					//try(Timer _ = Timer.log("reset context")) {
-					if(onceThrough)
-						DeviceManager.resetContext();
+					//if(onceThrough)
+					//	DeviceManager.resetContext();
 					onceThrough = true;
 					//}
 				}
@@ -422,7 +427,7 @@ public class ModelRunner extends AbstractNodeMain {
 	 * @param prompt List of prompt tokens
 	 * @return The dialog as Optional encoded as ASSISTANT message without templates
 	 */
-	private Optional<Message> processMessage(List<Message> prompt) {
+	private synchronized Optional<Message> processMessage(List<Message> prompt) {
 		try {
 			dbLatch.await();
 		} catch (InterruptedException e) {
@@ -443,12 +448,12 @@ public class ModelRunner extends AbstractNodeMain {
 			if(DEBUG)
 				log.info("Returned Tokens="+tokNum);
 		//}
-		if(tokNum == -1) {
-			log.info("Context length exceeded or other error, returning with empty token list..");
+		if(tokNum < 0) {
+			log.info("Context length exceeded or other error:"+tokNum+", returning with empty token list..");
 			return Optional.empty();
 		}
 		//String cleanString = chatFormat.stripFormatting(retTokens.toString());
-		String cleanString = chatFormat.stripFormatting(DeviceManager.decode(chatFormat, retIntTokens.toList()));
+		String cleanString = chatFormat.stripFormatting(DeviceManager.decode(chatFormat, retIntTokens.toList(), tokNum));
 		if(DEBUG) {
 			log.info("<<<<< Returned result of inference:"+cleanString.length());
 			log.info(cleanString.length() == 0 ? "..0 len returning Optional.empty()" : cleanString);
@@ -626,7 +631,7 @@ public class ModelRunner extends AbstractNodeMain {
 		String stripString = chatFormat.stripFormatting(cleanString);
 		ChatFormat.Message responseMessage = null;
 		if(stripString.startsWith("```json")) {
-			stripString = stripString.substring(7,cleanString.length()-3);
+			stripString = stripString.substring(7,stripString.length()-3);
 			intercept(stripString);
 			responseMessage = new ChatFormat.Message(chatFormat, ChatFormat.Role.ASSISTANT, " JSON command sent Ok at "+ LocalDateTime.now());
 		} else {	

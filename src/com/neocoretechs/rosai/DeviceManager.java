@@ -83,23 +83,37 @@ public final class DeviceManager {
 	/**
 	 * Decode a String from a list of input tokens using tokenToString call to model.
 	 * Based on stopTokens and endOfTurn fields from {@link ChatFormat}
+	 * Slice to the actual returned tokNum, fix the off-by-one when no stop token is emitted, and allocate enough bytes for multi-byte UTF-8 tokens.java
+	 * Pass tokNum into decode(chatFormat, retIntTokens.toList(), tokNum):
 	 * @param it The List of integer input tokens
 	 * @return the resultant String.
 	 */
-	public static String decode(ChatFormat chatFormat, List<Integer> it) {
+	public static String decode(ChatFormat chatFormat, List<Integer> it, int tokNum) {
 		//System.out.println(Arrays.toString(it.toArray()));
-		int i;
-		for(i = it.size()-1; i >= 0; i--) {
-			if(chatFormat.getStopTokens().contains(it.get(i)))
-				break;
-		}
-		if(i == -1)
-			i = it.size()-1;
-		IntTensor itt = new IntTensor(it.subList(0, i));
-		if(DEBUG)
-			log.info("decode input len="+i);
-		StringTensor retStringTensor = new StringTensor(new byte[Llama3.options.getMaxTokens()]);
-		int strLen = tokenToString(itt, i, retStringTensor);
+	    int limit = Math.min(tokNum, it.size());
+	    int endIdx = limit;
+	    for (int i = 0; i < limit; i++) {
+	        if (chatFormat.getStopTokens().contains(it.get(i))) {
+	            endIdx = i;
+	            break;
+	        }
+	    }
+	    if (endIdx <= 0) return "";
+	    IntTensor itt = new IntTensor(it.subList(0, endIdx));
+	    // 8 bytes per token prevents UTF-8 truncation on longer outputs
+	    StringTensor retStringTensor = new StringTensor(new byte[Math.max(256, endIdx * 8 + 1)]);
+	    int strLen = tokenToString(itt, endIdx, retStringTensor);
+	    //----
+		//int i;
+		//for(i = it.size()-1; i >= 0; i--) {
+		//	if(chatFormat.getStopTokens().contains(it.get(i)))
+		//		break;
+		//}
+		//if(i == -1)
+		//	i = it.size()-1;
+		//IntTensor itt = new IntTensor(it.subList(0, i));
+		//StringTensor retStringTensor = new StringTensor(new byte[Llama3.options.getMaxTokens()]);
+		//int strLen = tokenToString(itt, i, retStringTensor);
 		String retString = retStringTensor.toString();
 		if(DEBUG)
 			log.info("decode strLen="+retString.length());
@@ -110,7 +124,7 @@ public final class DeviceManager {
 			log.info("decode strLen subsring="+retString.length());
 		return retString;
 	}
-	
+
 	public static int applyChatTemplate(MessageTensor chatSegt, StringTensor outSegt, int msgNum, int bufLen) {
 		long chatSeg = chatSegt.getSegment().address();
 		long outSeg = outSegt.getSegment().address();

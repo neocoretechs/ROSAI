@@ -77,7 +77,7 @@ public class ChatFormat implements Serializable {
 			IntTensor ieot = new IntTensor(new int[] {endOfTurnTok});
 			StringTensor out = new StringTensor();
 			out.allocate(Llama3.options.getMaxTokens());
-			int siz = DeviceManager.tokenToString(ieot, 1, out);
+			DeviceManager.tokenToString(ieot, 1, out);
 			endOfTurn = out.toString();
 			//System.out.println("endOfTurn siz="+siz+" out="+out.toString()+" out len ="+out.toString().length());
 			List<Integer> it = DeviceManager.encode(endOfTurn); 

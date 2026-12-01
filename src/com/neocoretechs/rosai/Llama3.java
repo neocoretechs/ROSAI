@@ -86,7 +86,7 @@ public class Llama3 {
         			log.error("Context length exceeded, exiting");
         			break;
         		}
-        		String str = DeviceManager.decode(chatFormat, retTokens.toList());
+        		String str = DeviceManager.decode(chatFormat, retTokens.toList(), tokNum);
         		System.out.println("returned prompt len="+str.length());
         		System.out.println(str);
                 responseMessage = new ChatFormat.Message(chatFormat, ChatFormat.Role.ASSISTANT, str);
