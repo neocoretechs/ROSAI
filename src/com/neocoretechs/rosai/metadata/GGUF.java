@@ -22,9 +22,9 @@ public final class GGUF {
 	private static boolean DISPLAY_METADATA;
     private int magic;
     private int version;
-    private int tensorCount; // uint64_t
+    private long tensorCount; // uint64_t
     private int alignment;
-    private int metadata_kv_count; // uint64_t
+    private long metadata_kv_count; // uint64_t
     private Map<String, Object> metadata;
     
     record GGMLTensorEntry(MemorySegment mappedFile, String name, GGMLType ggmlType, int[] shape,
@@ -93,9 +93,9 @@ public final class GGUF {
         INT64(8),
         // The value is a 64-bit IEEE754 floating point number.
         FLOAT64(8);
-        private final int byteSize;
+        private final long byteSize;
 
-        MetadataValueType(int byteSize) {
+        MetadataValueType(long byteSize) {
             this.byteSize = byteSize;
         }
 
@@ -105,7 +105,7 @@ public final class GGUF {
             return VALUES[index];
         }
 
-        public int byteSize() {
+        public long byteSize() {
             return byteSize;
         }
     }
@@ -120,7 +120,7 @@ public final class GGUF {
         // Tensor infos, which can be used to locate the tensor data.
         // gguf_tensor_info_t tensor_infos[header.tensor_count];
         if(loadTensors) {
-        	this.tensorInfos = HashMap.newHashMap(tensorCount);
+        	this.tensorInfos = HashMap.newHashMap(Math.toIntExact(tensorCount));
         	for (int i = 0; i < tensorCount; ++i) {
         		GGUF.GGUFTensorInfo ti = readTensorInfo(fileChannel);
         		assert !tensorInfos.containsKey(ti.name);
@@ -255,13 +255,13 @@ public final class GGUF {
         // The number of tensors in the file.
         // This is explicit, instead of being included in the metadata, to ensure it is always present
         // for loading the tensors.
-        this.tensorCount = Math.toIntExact(readLong(fileChannel)); // uint64_t tensor_count;
+        this.tensorCount = readLong(fileChannel); // uint64_t tensor_count;
         // The number of metadata key-value pairs.
-        this.metadata_kv_count = Math.toIntExact(readLong(fileChannel)); // uint64_t metadata_kv_count;
+        this.metadata_kv_count = readLong(fileChannel); // uint64_t metadata_kv_count;
         // The metadata key-value pairs.
         // gguf_metadata_kv_t metadata_kv[metadata_kv_count];
-        this.metadata = HashMap.newHashMap(metadata_kv_count);
-        for (int i = 0; i < metadata_kv_count; ++i) {
+        this.metadata = HashMap.newHashMap(Math.toIntExact(metadata_kv_count));
+        for (long i = 0; i < metadata_kv_count; ++i) {
             Pair<String, Object> keyValue = readKeyValuePair(fileChannel);
             assert !metadata.containsKey(keyValue.first());
             metadata.put(keyValue.first(), keyValue.second());
@@ -296,6 +296,13 @@ public final class GGUF {
                     ints[i] = readInt(fileChannel);
                 }
                 return ints;
+            }
+            case UINT64, INT64 -> {
+                long[] longs = new long[len];
+                for (int i = 0; i < len; ++i) {
+                    longs[i] = readLong(fileChannel);
+                }
+                return longs;
             }
             case FLOAT32 -> {
                 float[] floats = new float[len];
@@ -388,7 +395,7 @@ public final class GGUF {
         if (alignment != 0) {
             return alignment;
         }
-        alignment = (int) metadata.getOrDefault("general.alignment", DEFAULT_ALIGNMENT);
+        alignment = Math.toIntExact((long) metadata.getOrDefault("general.alignment", DEFAULT_ALIGNMENT));
         assert Integer.bitCount(alignment) == 1 : "alignment must be a power of two";
         return alignment;
     }
